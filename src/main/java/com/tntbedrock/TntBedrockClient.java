@@ -17,6 +17,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
 import java.util.Locale;
@@ -30,6 +31,7 @@ public final class TntBedrockClient implements ClientModInitializer {
     private static TntBedrockConfig config;
     private static KeyMapping autoPlaceKey;
     private static KeyMapping hudKey;
+    private static KeyMapping buildKey;
     private static KeyMapping menuKey;
     private static boolean autoPlace;
     private static boolean hud;
@@ -46,6 +48,7 @@ public final class TntBedrockClient implements ClientModInitializer {
         KeyMapping.Category category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "main"));
         autoPlaceKey = new KeyMapping("key.tntbedrock.autoplace", InputConstants.Type.KEYBOARD, InputConstants.KEY_G, category);
         hudKey = new KeyMapping("key.tntbedrock.hud", InputConstants.Type.KEYBOARD, InputConstants.KEY_H, category);
+        buildKey = new KeyMapping("key.tntbedrock.build", InputConstants.Type.KEYBOARD, InputConstants.KEY_K, category);
         menuKey = new KeyMapping("key.tntbedrock.menu", InputConstants.Type.KEYBOARD, InputConstants.KEY_J, category);
 
         ClientTickEvents.END_CLIENT_TICK.register(this::onClientTick);
@@ -56,7 +59,7 @@ public final class TntBedrockClient implements ClientModInitializer {
     }
 
     public static KeyMapping[] keyMappings() {
-        return new KeyMapping[]{autoPlaceKey, hudKey, menuKey};
+        return new KeyMapping[]{autoPlaceKey, hudKey, buildKey, menuKey};
     }
 
     public static boolean autoPlaceEnabled() {
@@ -97,8 +100,12 @@ public final class TntBedrockClient implements ClientModInitializer {
     }
 
     private void onClientTick(Minecraft mc) {
+        AutoBuilder.tick(mc);
         while (menuKey.consumeClick()) {
             mc.setScreenAndShow(new TntBedrockScreen(null));
+        }
+        while (buildKey.consumeClick()) {
+            AutoBuilder.start(mc);
         }
         while (autoPlaceKey.consumeClick()) {
             autoPlace = !autoPlace;
@@ -169,15 +176,37 @@ public final class TntBedrockClient implements ClientModInitializer {
         if (!autoPlace || !isHoldingPiston(player)) {
             return;
         }
-        if (!(mc.hitResult instanceof BlockHitResult hit) || mc.hitResult.getType() != HitResult.Type.BLOCK) {
+        if (mc.gameMode == null) {
             return;
         }
-        if (mc.gameMode == null) {
+        BlockHitResult hit = null;
+        Rig rig = AutoBuilder.rig();
+        if (rig != null && config.autoAim) {
+            Vec3 point = rig.aimPoint();
+            aimAt(player, point);
+            hit = new BlockHitResult(point, rig.side, rig.obsidian, false);
+        } else if (mc.hitResult instanceof BlockHitResult cross && mc.hitResult.getType() == HitResult.Type.BLOCK) {
+            hit = cross;
+        }
+        if (hit == null) {
             return;
         }
         for (int i = 0; i < config.clicksPerTick; i++) {
             mc.gameMode.useItemOn(player, InteractionHand.MAIN_HAND, hit);
         }
+    }
+
+    private static void aimAt(LocalPlayer player, Vec3 target) {
+        Vec3 eye = player.getEyePosition();
+        double dx = target.x - eye.x;
+        double dy = target.y - eye.y;
+        double dz = target.z - eye.z;
+        double horiz = Math.sqrt(dx * dx + dz * dz);
+        float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+        float pitch = (float) Math.toDegrees(Math.atan2(-dy, horiz));
+        player.setYRot(yaw);
+        player.setXRot(pitch);
+        player.setYHeadRot(yaw);
     }
 
     private static boolean isHoldingPiston(LocalPlayer player) {

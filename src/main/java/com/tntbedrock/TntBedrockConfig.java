@@ -12,6 +12,9 @@ import java.nio.file.Path;
 public final class TntBedrockConfig {
     public boolean autoPlaceDefault = false;
     public boolean hudDefault = true;
+    public boolean autoIgnite = false;
+    public boolean autoAim = true;
+    public boolean buildJump = true;
     public int fuseThreshold = 4;
     public int clicksPerTick = 2;
     public int radius = 12;

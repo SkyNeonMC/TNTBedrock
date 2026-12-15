@@ -1,0 +1,391 @@
+package com.tntbedrock;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public final class AutoBuilder {
+    private static final int WAIT = 14;
+    private static final int TRIES = 3;
+    private static final int STALL = 140;
+
+    private enum Action {PLACE, OPEN, IGNITE}
+
+    private record Step(BlockPos pos, Item item, Block block, Action action, Direction dir) {
+    }
+
+    private record Plan(Vec3 target, BlockPos pos, Direction face) {
+    }
+
+    private static AutoBuilder active;
+    private static Rig builtRig;
+
+    private final Rig rig;
+    private final List<Step> steps;
+    private final boolean ignite;
+    private int index;
+    private int phase;
+    private int wait;
+    private int tries;
+    private int stall;
+    private int giveWait;
+    private Plan plan;
+
+    private AutoBuilder(Rig rig, List<Step> steps, boolean ignite) {
+        this.rig = rig;
+        this.steps = steps;
+        this.ignite = ignite;
+    }
+
+    public static Rig rig() {
+        return builtRig;
+    }
+
+    public static boolean busy() {
+        return active != null;
+    }
+
+    public static void cancel(Minecraft mc) {
+        if (active != null) {
+            active = null;
+            overlay(mc, Component.translatable("build.tntbedrock.cancel"));
+        }
+    }
+
+    public static void start(Minecraft mc) {
+        LocalPlayer player = mc.player;
+        ClientLevel level = mc.level;
+        if (player == null || level == null || mc.gameMode == null) {
+            return;
+        }
+        if (active != null) {
+            cancel(mc);
+            return;
+        }
+        BlockPos target = null;
+        if (mc.hitResult != null && mc.hitResult.getType() == HitResult.Type.BLOCK
+                && mc.hitResult instanceof BlockHitResult hit
+                && level.getBlockState(hit.getBlockPos()).getBlock() == Blocks.BEDROCK) {
+            target = hit.getBlockPos();
+        }
+        if (target == null) {
+            overlay(mc, Component.translatable("build.tntbedrock.need"));
+            return;
+        }
+        if (!level.getBlockState(target.above()).canBeReplaced()) {
+            overlay(mc, Component.translatable("build.tntbedrock.occupied"));
+            return;
+        }
+        Rig rig = Rig.of(target, Rig.sideOf(target, player.position()));
+        boolean doIgnite = TntBedrockClient.config().autoIgnite;
+        List<Step> steps = plan(rig, doIgnite);
+        active = new AutoBuilder(rig, steps, doIgnite);
+        overlay(mc, Component.translatable("build.tntbedrock.start", steps.size()));
+    }
+
+    private static List<Step> plan(Rig rig, boolean ignite) {
+        Direction back = rig.side.getOpposite();
+        List<Step> list = new ArrayList<>();
+        list.add(new Step(rig.obsidian, Items.OBSIDIAN, Blocks.OBSIDIAN, Action.PLACE, Direction.DOWN));
+        list.add(new Step(rig.cobble, Items.COBBLESTONE, Blocks.COBBLESTONE, Action.PLACE, Direction.DOWN));
+        list.add(new Step(rig.piston, Items.PISTON, Blocks.PISTON, Action.PLACE, Direction.DOWN));
+        list.add(new Step(rig.tnt1, Items.TNT, Blocks.TNT, Action.PLACE, Direction.DOWN));
+        list.add(new Step(rig.tnt2, Items.TNT, Blocks.TNT, Action.PLACE, Direction.DOWN));
+        list.add(new Step(rig.trapdoor, Items.OAK_TRAPDOOR, Blocks.OAK_TRAPDOOR, Action.PLACE, back));
+        list.add(new Step(rig.trapdoor, null, null, Action.OPEN, rig.side));
+        list.add(new Step(rig.lever, Items.LEVER, Blocks.LEVER, Action.PLACE, back));
+        if (ignite) {
+            list.add(new Step(rig.lever, null, null, Action.IGNITE, rig.side));
+        }
+        return list;
+    }
+
+    public static void tick(Minecraft mc) {
+        if (active != null) {
+            active.step(mc);
+        }
+    }
+
+    private void step(Minecraft mc) {
+        LocalPlayer player = mc.player;
+        ClientLevel level = mc.level;
+        if (player == null || level == null || mc.gameMode == null) {
+            abort(mc, Component.translatable("build.tntbedrock.interrupted"));
+            return;
+        }
+        if (index >= steps.size()) {
+            finish(mc);
+            return;
+        }
+        if (++stall > STALL) {
+            abort(mc, Component.translatable("build.tntbedrock.stuck", index + 1));
+            return;
+        }
+        if (giveWait > 0) {
+            giveWait--;
+        }
+        Step step = steps.get(index);
+
+        if (phase == 2) {
+            if (settled(level, step)) {
+                advance();
+            } else if (--wait <= 0) {
+                if (++tries > TRIES) {
+                    abort(mc, Component.translatable("build.tntbedrock.retry", index + 1));
+                } else {
+                    phase = 0;
+                    plan = null;
+                }
+            }
+            return;
+        }
+
+        if (step.action() == Action.PLACE) {
+            if (level.getBlockState(step.pos()).getBlock() == step.block()) {
+                advance();
+                return;
+            }
+            BlockState state = level.getBlockState(step.pos());
+            if (!state.canBeReplaced()) {
+                abort(mc, Component.translatable("build.tntbedrock.blocked", coords(step.pos())));
+                return;
+            }
+            if (insidePlayer(player, step.pos())) {
+                abort(mc, Component.translatable("build.tntbedrock.standing", coords(step.pos())));
+                return;
+            }
+            if (!hold(mc, player, step.item())) {
+                abort(mc, Component.translatable("build.tntbedrock.missing",
+                        Component.translatable(step.item().getDescriptionId())));
+                return;
+            }
+            if (!player.getMainHandItem().is(step.item())) {
+                return;
+            }
+        } else if (settled(level, step)) {
+            advance();
+            return;
+        }
+
+        if (phase == 0) {
+            plan = makePlan(mc, player, step);
+            if (plan == null) {
+                jump(mc, player);
+                return;
+            }
+            aim(player, plan.target());
+            phase = 1;
+            return;
+        }
+        if (plan == null) {
+            phase = 0;
+            return;
+        }
+
+        BlockHitResult hit = look(mc, player);
+        if (hit == null || !hit.getBlockPos().equals(plan.pos())
+                || (plan.face() != null && hit.getDirection() != plan.face())) {
+            phase = 0;
+            return;
+        }
+        mc.gameMode.useItemOn(player, InteractionHand.MAIN_HAND, hit);
+        phase = 2;
+        wait = WAIT;
+    }
+
+    private void advance() {
+        index++;
+        phase = 0;
+        plan = null;
+        tries = 0;
+        stall = 0;
+    }
+
+    private void finish(Minecraft mc) {
+        builtRig = rig;
+        active = null;
+        if (ignite) {
+            overlay(mc, Component.translatable("build.tntbedrock.done.ignited"));
+        } else {
+            overlay(mc, Component.translatable("build.tntbedrock.done"));
+        }
+    }
+
+    private void abort(Minecraft mc, Component reason) {
+        active = null;
+        overlay(mc, Component.translatable("build.tntbedrock.abort", reason));
+    }
+
+    private static boolean settled(ClientLevel level, Step step) {
+        BlockState state = level.getBlockState(step.pos());
+        return switch (step.action()) {
+            case PLACE -> state.getBlock() == step.block();
+            case OPEN -> state.hasProperty(BlockStateProperties.OPEN) && state.getValue(BlockStateProperties.OPEN);
+            case IGNITE -> state.hasProperty(BlockStateProperties.POWERED) && state.getValue(BlockStateProperties.POWERED);
+        };
+    }
+
+    private static Plan makePlan(Minecraft mc, LocalPlayer player, Step step) {
+        ClientLevel level = mc.level;
+        Vec3 eye = player.getEyePosition();
+        double reach = player.blockInteractionRange() + 0.5;
+        if (step.action() != Action.PLACE) {
+            Vec3 target = Vec3.atCenterOf(step.pos());
+            if (eye.distanceTo(target) > reach || !player.isWithinBlockInteractionRange(step.pos(), 1.0)) {
+                return null;
+            }
+            if (!hits(level, player, eye, target, reach, step.pos())) {
+                return null;
+            }
+            return new Plan(target, step.pos(), null);
+        }
+        List<Direction> order = new ArrayList<>();
+        order.add(step.dir());
+        for (Direction d : Direction.values()) {
+            if (d != step.dir()) {
+                order.add(d);
+            }
+        }
+        for (Direction d : order) {
+            Plan plan = supportPlan(level, player, step.pos(), d, eye, reach);
+            if (plan != null) {
+                return plan;
+            }
+        }
+        return null;
+    }
+
+    private static Plan supportPlan(ClientLevel level, LocalPlayer player, BlockPos pos, Direction dir, Vec3 eye, double reach) {
+        BlockPos support = pos.relative(dir);
+        BlockState state = level.getBlockState(support);
+        Direction face = dir.getOpposite();
+        if (state.isAir() || !state.isFaceSturdy(level, support, face)) {
+            return null;
+        }
+        Vec3 point = Vec3.atCenterOf(support)
+                .add(Vec3.atLowerCornerOf(face.getUnitVec3i()).scale(0.4999));
+        if (eye.distanceTo(point) > reach || !player.isWithinBlockInteractionRange(support, 1.0)) {
+            return null;
+        }
+        BlockHitResult hit = clipTo(level, player, eye, point, reach);
+        if (hit == null || !hit.getBlockPos().equals(support) || hit.getDirection() != face) {
+            return null;
+        }
+        return new Plan(point, support, face);
+    }
+
+    private static boolean hits(ClientLevel level, LocalPlayer player, Vec3 eye, Vec3 target, double reach, BlockPos pos) {
+        BlockHitResult hit = clipTo(level, player, eye, target, reach);
+        return hit != null && hit.getBlockPos().equals(pos);
+    }
+
+    private static BlockHitResult clipTo(ClientLevel level, LocalPlayer player, Vec3 eye, Vec3 target, double reach) {
+        Vec3 delta = target.subtract(eye);
+        double len = delta.length();
+        if (len < 1.0E-4) {
+            return null;
+        }
+        Vec3 end = eye.add(delta.scale(Math.min(reach, len) / len));
+        BlockHitResult hit = level.clip(new ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+        return hit.getType() == HitResult.Type.BLOCK ? hit : null;
+    }
+
+    private static BlockHitResult look(Minecraft mc, LocalPlayer player) {
+        Vec3 eye = player.getEyePosition();
+        double reach = player.blockInteractionRange() + 0.5;
+        Vec3 end = eye.add(player.getViewVector(1.0F).scale(reach));
+        BlockHitResult hit = mc.level.clip(new ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+        return hit.getType() == HitResult.Type.BLOCK ? hit : null;
+    }
+
+    private static void aim(LocalPlayer player, Vec3 target) {
+        Vec3 eye = player.getEyePosition();
+        double dx = target.x - eye.x;
+        double dy = target.y - eye.y;
+        double dz = target.z - eye.z;
+        double horiz = Math.sqrt(dx * dx + dz * dz);
+        float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+        float pitch = (float) Math.toDegrees(Math.atan2(-dy, horiz));
+        player.setYRot(yaw);
+        player.setXRot(pitch);
+        player.setYHeadRot(yaw);
+    }
+
+    private static void jump(Minecraft mc, LocalPlayer player) {
+        if (!TntBedrockClient.config().buildJump || !player.onGround()) {
+            return;
+        }
+        player.setDeltaMovement(player.getDeltaMovement().x, 0.42, player.getDeltaMovement().z);
+        player.setOnGround(false);
+    }
+
+    private static boolean insidePlayer(LocalPlayer player, BlockPos pos) {
+        var bb = player.getBoundingBox();
+        return bb.maxX > pos.getX() && bb.minX < pos.getX() + 1
+                && bb.maxY > pos.getY() && bb.minY < pos.getY() + 1
+                && bb.maxZ > pos.getZ() && bb.minZ < pos.getZ() + 1;
+    }
+
+    private boolean hold(Minecraft mc, LocalPlayer player, Item item) {
+        var inventory = player.getInventory();
+        for (int i = 0; i < 9; i++) {
+            if (inventory.getItem(i).is(item)) {
+                inventory.setSelectedSlot(i);
+                return true;
+            }
+        }
+        if (!player.isCreative() || mc.gameMode == null) {
+            return false;
+        }
+        for (int i = 9; i < inventory.getContainerSize(); i++) {
+            if (inventory.getItem(i).is(item)) {
+                return false;
+            }
+        }
+        if (giveWait > 0) {
+            return true;
+        }
+        int slot = -1;
+        for (int i = 0; i < 9; i++) {
+            if (inventory.getItem(i).isEmpty()) {
+                slot = i;
+                break;
+            }
+        }
+        if (slot < 0) {
+            slot = 8;
+        }
+        mc.gameMode.handleCreativeModeItemAdd(new ItemStack(item, 2), 36 + slot);
+        inventory.setSelectedSlot(slot);
+        giveWait = 8;
+        return true;
+    }
+
+    private static String coords(BlockPos pos) {
+        return pos.getX() + " " + pos.getY() + " " + pos.getZ();
+    }
+
+    private static void overlay(Minecraft mc, Component text) {
+        if (mc.gui != null && mc.gui.hud != null) {
+            mc.gui.hud.setOverlayMessage(text, false);
+        }
+    }
+}
