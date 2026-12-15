@@ -19,6 +19,8 @@ Minecraft Java Edition **26.3** / **Fabric** 客户端辅助模组，用于**原
 - **引信 HUD**：动作栏实时显示最近 TNT 的引信 tick / 秒、10 段进度条、状态、累计卡点次数、准星指向的基岩坐标。
 - **卡点自动放置**：窗口内自动右键，可调每 tick 点击次数（网络延迟补偿）。
 - **游戏内 UI**（`J`）：自动放置开关、HUD 开关、引信阈值（1–20t）、每 tick 点击（1–10）、扫描半径（3–32），底部实时显示附近 TNT 与最近引信；界面打开时世界不暂停。
+- **模组列表配置入口**：装了 [Mod Menu](https://modrinth.com/mod/modmenu) 后，在「Mods」列表里本模组右侧有齿轮按钮，点开就是同一个设置界面。
+- **界面内改键**：设置界面底部三个快捷键按钮，点一下再按新键即改；ESC 取消，改完立刻写进 `options.txt`，和原版按键设置互通。
 - **配置持久化**：`config/tntbedrock.json`。
 
 ## 按键
@@ -29,12 +31,12 @@ Minecraft Java Edition **26.3** / **Fabric** 客户端辅助模组，用于**原
 | `H` | 开关 HUD |
 | `J` | 打开设置界面 |
 
-按键可在原版「按键设置 → TNT 破基岩」里改。
+改键两种方式，随便用哪种：设置界面（`J` 或 Mod Menu 齿轮）底部三个按钮直接按新键；或原版「选项 → 控制 → 按键绑定 → TNT 破基岩」。两处改的是同一份 `options.txt`，不会各改各的。
 
 ## 安装
 
 1. 装 Fabric Loader ≥ 0.20.1（Minecraft 26.3）；
-2. 把 [Fabric API](https://modrinth.com/mod/fabric-api) 和本模组 jar 一起丢进 `mods/`；
+2. 把 [Fabric API](https://modrinth.com/mod/fabric-api) 和本模组 jar 一起丢进 `mods/`；想要模组列表里的配置入口，再装一个 [Mod Menu](https://modrinth.com/mod/modmenu) 21.0.3+（不装也能用，`J` 一样进设置）；
 3. 需要 Java 25。
 
 ## 构建

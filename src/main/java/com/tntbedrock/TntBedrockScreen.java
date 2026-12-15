@@ -1,9 +1,12 @@
 package com.tntbedrock;
 
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
 
 import java.util.Locale;
@@ -11,41 +14,64 @@ import java.util.function.IntConsumer;
 
 public final class TntBedrockScreen extends Screen {
     private static final int WIDTH = 300;
+    private static final int ESCAPE = 256;
+    private static final String[] KEY_SHORT = {
+            "screen.tntbedrock.key.auto",
+            "screen.tntbedrock.key.hud",
+            "screen.tntbedrock.key.menu"
+    };
 
-    public TntBedrockScreen() {
+    private final Screen parent;
+    private final Button[] keyButtons = new Button[KEY_SHORT.length];
+    private int listening = -1;
+
+    public TntBedrockScreen(Screen parent) {
         super(Component.translatable("screen.tntbedrock.title"));
+        this.parent = parent;
     }
 
     @Override
     protected void init() {
         TntBedrockConfig cfg = TntBedrockClient.config();
         int left = this.width / 2 - WIDTH / 2;
-        int y = Math.max(56, this.height / 2 - 92);
+        int top = Math.max(52, this.height / 2 - 88);
 
         this.addRenderableWidget(Button.builder(autoPlaceLabel(), b -> {
             TntBedrockClient.setAutoPlace(!TntBedrockClient.autoPlaceEnabled());
             b.setMessage(autoPlaceLabel());
-        }).bounds(left, y, WIDTH, 20).build());
+        }).bounds(left, top, WIDTH, 20).build());
 
         this.addRenderableWidget(Button.builder(hudLabel(), b -> {
             TntBedrockClient.setHud(!TntBedrockClient.hudEnabled());
             b.setMessage(hudLabel());
-        }).bounds(left, y + 24, WIDTH, 20).build());
+        }).bounds(left, top + 22, WIDTH, 20).build());
 
-        this.addRenderableWidget(new IntSlider(left, y + 52, WIDTH, 20,
+        this.addRenderableWidget(new IntSlider(left, top + 46, WIDTH, 20,
                 Component.translatable("screen.tntbedrock.fuse"), 1, 20, cfg.fuseThreshold,
                 v -> cfg.fuseThreshold = v));
 
-        this.addRenderableWidget(new IntSlider(left, y + 76, WIDTH, 20,
+        this.addRenderableWidget(new IntSlider(left, top + 68, WIDTH, 20,
                 Component.translatable("screen.tntbedrock.clicks"), 1, 10, cfg.clicksPerTick,
                 v -> cfg.clicksPerTick = v));
 
-        this.addRenderableWidget(new IntSlider(left, y + 100, WIDTH, 20,
+        this.addRenderableWidget(new IntSlider(left, top + 90, WIDTH, 20,
                 Component.translatable("screen.tntbedrock.radius"), 3, 32, cfg.radius,
                 v -> cfg.radius = v));
 
+        int keyY = top + 124;
+        int keyWidth = (WIDTH - 12) / 3;
+        for (int i = 0; i < KEY_SHORT.length; i++) {
+            final int index = i;
+            Button button = Button.builder(keyLabel(i), b -> {
+                this.listening = index;
+                this.refreshKeys();
+            }).bounds(left + i * (keyWidth + 6), keyY, keyWidth, 20).build();
+            this.keyButtons[i] = button;
+            this.addRenderableWidget(button);
+        }
+
         this.addRenderableWidget(Button.builder(Component.translatable("screen.tntbedrock.close"), b -> this.onClose())
-                .bounds(this.width / 2 - 60, y + 128, 120, 20).build());
+                .bounds(this.width / 2 - 60, top + 150, 120, 20).build());
     }
 
     private static Component autoPlaceLabel() {
@@ -56,6 +82,51 @@ public final class TntBedrockScreen extends Screen {
     private static Component hudLabel() {
         return Component.translatable("screen.tntbedrock.hud",
                 Component.translatable(TntBedrockClient.hudEnabled() ? "gui.yes" : "gui.no"));
+    }
+
+    private Component keyLabel(int index) {
+        if (this.listening == index) {
+            return Component.translatable("screen.tntbedrock.key.listening");
+        }
+        KeyMapping mapping = TntBedrockClient.keyMappings()[index];
+        return Component.translatable("screen.tntbedrock.key", Component.translatable(KEY_SHORT[index]),
+                mapping.getTranslatedKeyMessage());
+    }
+
+    private void refreshKeys() {
+        for (int i = 0; i < this.keyButtons.length; i++) {
+            if (this.keyButtons[i] != null) {
+                this.keyButtons[i].setMessage(this.keyLabel(i));
+            }
+        }
+    }
+
+    @Override
+    public boolean keyPressed(KeyEvent event) {
+        if (this.listening >= 0) {
+            InputConstants.Key key;
+            try {
+                key = InputConstants.getKey(event);
+            } catch (Exception ignored) {
+                this.listening = -1;
+                this.refreshKeys();
+                return true;
+            }
+            if (key.getType() == InputConstants.Type.KEYBOARD && key.getValue() == ESCAPE) {
+                this.listening = -1;
+                this.refreshKeys();
+                return true;
+            }
+            TntBedrockClient.keyMappings()[this.listening].setKey(key);
+            KeyMapping.resetMapping();
+            if (this.minecraft != null) {
+                this.minecraft.options.save();
+            }
+            this.listening = -1;
+            this.refreshKeys();
+            return true;
+        }
+        return super.keyPressed(event);
     }
 
     @Override
@@ -70,7 +141,13 @@ public final class TntBedrockScreen extends Screen {
                 ? Component.translatable("screen.tntbedrock.status.idle", count)
                 : Component.translatable("screen.tntbedrock.status", count, fuse,
                 String.format(Locale.ROOT, "%.2f", fuse / 20.0F));
-        graphics.centeredText(this.font, status, this.width / 2, 38, 0xFFA0A0A0);
+        graphics.centeredText(this.font, status, this.width / 2, 36, 0xFFA0A0A0);
+
+        int top = Math.max(52, this.height / 2 - 88);
+        graphics.centeredText(this.font, Component.translatable("screen.tntbedrock.keys"),
+                this.width / 2, top + 112, 0xFF8A8A8A);
+        graphics.centeredText(this.font, Component.translatable("screen.tntbedrock.key.hint"),
+                this.width / 2, top + 176, 0xFF6A6A6A);
     }
 
     @Override
@@ -84,7 +161,9 @@ public final class TntBedrockScreen extends Screen {
         cfg.autoPlaceDefault = TntBedrockClient.autoPlaceEnabled();
         cfg.hudDefault = TntBedrockClient.hudEnabled();
         cfg.save();
-        this.minecraft.setScreenAndShow(null);
+        if (this.minecraft != null) {
+            this.minecraft.setScreenAndShow(this.parent);
+        }
     }
 
     private static final class IntSlider extends AbstractSliderButton {

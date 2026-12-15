@@ -55,6 +55,10 @@ public final class TntBedrockClient implements ClientModInitializer {
         return config;
     }
 
+    public static KeyMapping[] keyMappings() {
+        return new KeyMapping[]{autoPlaceKey, hudKey, menuKey};
+    }
+
     public static boolean autoPlaceEnabled() {
         return autoPlace;
     }
@@ -94,7 +98,7 @@ public final class TntBedrockClient implements ClientModInitializer {
 
     private void onClientTick(Minecraft mc) {
         while (menuKey.consumeClick()) {
-            mc.setScreenAndShow(new TntBedrockScreen());
+            mc.setScreenAndShow(new TntBedrockScreen(null));
         }
         while (autoPlaceKey.consumeClick()) {
             autoPlace = !autoPlace;

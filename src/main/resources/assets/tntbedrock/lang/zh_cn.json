@@ -21,5 +21,12 @@
 	"screen.tntbedrock.clicks": "每 tick 点击",
 	"screen.tntbedrock.radius": "扫描半径",
 	"screen.tntbedrock.value": "%1$s：%2$s",
+	"screen.tntbedrock.keys": "快捷键（点按钮后按下新按键）",
+	"screen.tntbedrock.key": "%1$s [%2$s]",
+	"screen.tntbedrock.key.auto": "自动放置",
+	"screen.tntbedrock.key.hud": "HUD",
+	"screen.tntbedrock.key.menu": "设置",
+	"screen.tntbedrock.key.listening": "按下按键…",
+	"screen.tntbedrock.key.hint": "ESC 取消，改完立即写入 options.txt",
 	"screen.tntbedrock.close": "完成"
 }

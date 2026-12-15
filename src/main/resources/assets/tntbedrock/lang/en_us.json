@@ -21,5 +21,12 @@
 	"screen.tntbedrock.clicks": "Clicks per tick",
 	"screen.tntbedrock.radius": "Scan radius",
 	"screen.tntbedrock.value": "%1$s: %2$s",
+	"screen.tntbedrock.keys": "Key binds — click a button, then press a key",
+	"screen.tntbedrock.key": "%1$s  [%2$s]",
+	"screen.tntbedrock.key.auto": "Auto",
+	"screen.tntbedrock.key.hud": "HUD",
+	"screen.tntbedrock.key.menu": "Menu",
+	"screen.tntbedrock.key.listening": "press a key…",
+	"screen.tntbedrock.key.hint": "ESC cancels. Saved to options.txt right away.",
 	"screen.tntbedrock.close": "Done"
 }
