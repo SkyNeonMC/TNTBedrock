@@ -1,0 +1,11 @@
+.gradle/
+build/
+out/
+classes/
+run/
+.idea/
+*.iml
+.vscode/
+hs_err_*.log
+replay_*.log
+*.hprof

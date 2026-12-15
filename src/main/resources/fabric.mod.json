@@ -1,0 +1,24 @@
+{
+	"schemaVersion": 1,
+	"id": "tntbedrock",
+	"version": "${version}",
+	"name": "TNTBedrock",
+	"description": "原版 TNT 破基岩卡点辅助：引信倒计时 HUD、卡点自动放置活塞、游戏内设置界面。",
+	"authors": [
+		"SkyNeonMC"
+	],
+	"license": "MIT",
+	"icon": "assets/tntbedrock/icon.png",
+	"environment": "client",
+	"entrypoints": {
+		"client": [
+			"com.tntbedrock.TntBedrockClient"
+		]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.3",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}
