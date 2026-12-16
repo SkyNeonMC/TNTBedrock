@@ -50,7 +50,8 @@ Fabric Loader ≥ 0.20.1 + [Fabric API](https://modrinth.com/mod/fabric-api)，J
 
 ## 版本
 
-- **1.3.2**：改按键派发方案 —— 26.3 下 `KeyMapping.consumeClick()` / `isKeyDown()` 均收不到按键，改为 Mixin 注入 `KeyboardHandler#keyPress`，用 `KeyMapping.matches(KeyEvent)` 自行比对（同 tick 派发，不依赖轮询）；修设置界面 `Can only blur once per frame` 崩溃；HUD 默认键改 `I`（避开 MiniHUD/Xaero）；放置前校验玩家碰撞箱，避免原版「无法放置方块」；清掉调试代码。
+- **1.3.3**：走位改为直接给速度/跳跃初速（26.3 会每帧用真实键盘状态覆盖 `KeyMapping.isDown`，模拟按键无效）；放置改用自算 `BlockHitResult` 直接 `useItemOn`，不再靠回读准星判定，消除静默重试；站位排除玩家脚下格与机位方块，解决「人站在活塞格里 → 原版拒绝放置 → 让位逻辑原地打转」。
+- **1.3.2**：改按键派发方案 —— 26.3 下 `KeyMapping.consumeClick()` / `isKeyDown()` 均收不到按键，改为 Mixin 注入 `KeyboardHandler#keyPress`，用 `KeyMapping.matches(KeyEvent)` 自行比对（同 tick 派发，不依赖轮询）；修设置界面 `Can only blur once per frame` 崩溃；HUD 默认键改 `I`（避开 MiniHUD/Xaero）；放置前校验玩家碰撞箱；清掉调试代码。
 - 1.3.0：加入自动搭建与设置界面改键。
 - 1.2.x：Mod Menu 配置入口、自动瞄准。
 

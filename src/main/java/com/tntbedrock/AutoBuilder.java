@@ -37,7 +37,7 @@ public final class AutoBuilder {
     private record Step(BlockPos pos, Item item, Block block, Action action, Direction dir) {
     }
 
-    private record Plan(Vec3 target, BlockPos pos, Direction face) {
+    private record Plan(Vec3 target, BlockPos pos, Direction face, BlockHitResult hit) {
     }
 
     private static AutoBuilder active;
@@ -261,9 +261,8 @@ public final class AutoBuilder {
             return;
         }
         pushAway = 0;
-        BlockHitResult hit = look(mc, player);
-        if (hit == null || !hit.getBlockPos().equals(plan.pos())
-                || (plan.face() != null && hit.getDirection() != plan.face())) {
+        BlockHitResult hit = plan.hit();
+        if (hit == null || player.getEyePosition().distanceTo(plan.target()) > player.blockInteractionRange() + 0.5) {
             phase = 0;
             return;
         }
@@ -306,17 +305,16 @@ public final class AutoBuilder {
             player.setYHeadRot(yaw);
             return;
         }
-        mc.options.keyUp.setDown(true);
-        mc.options.keySprint.setDown(false);
+        double step = Math.min(0.16, 0.09 + horiz * 0.05);
+        Vec3 dir = new Vec3(delta.x, 0.0, delta.z).normalize().scale(step);
+        player.setDeltaMovement(dir.x, player.getDeltaMovement().y, dir.z);
         if (horiz < lastHoriz - 0.02) {
             lastHoriz = horiz;
             stuckTicks = 0;
-        } else if (++stuckTicks > 5 && player.onGround() && jumpTicks <= 0) {
+        } else if (++stuckTicks > 4 && player.onGround()) {
             stuckTicks = 0;
-            mc.options.keyJump.setDown(true);
-            jumpTicks = JUMP_TICKS;
-        }
-    }
+            player.setDeltaMovement(player.getDeltaMovement().x, 0.42, player.getDeltaMovement().z);
+        }    }
 
     private void arrive(Minecraft mc, LocalPlayer player) {
         release(mc);
@@ -343,7 +341,7 @@ public final class AutoBuilder {
                     }
                     for (int dy = -1; dy <= 2; dy++) {
                         BlockPos pos = rig.bedrock.offset(dx, dy, dz);
-                        if (badSpots.contains(pos) || !standable(level, pos)) {
+                        if (badSpots.contains(pos) || !standable(level, pos) || onRig(pos.below())) {
                             continue;
                         }
                         Vec3 eye = Vec3.atBottomCenterOf(pos).add(0.0, 1.62, 0.0);
@@ -376,7 +374,7 @@ public final class AutoBuilder {
                     }
                     for (int dy = -1; dy <= 1; dy++) {
                         BlockPos pos = base.offset(dx, dy, dz);
-                        if (!standable(level, pos) || badSpots.contains(pos)) {
+                        if (!standable(level, pos) || badSpots.contains(pos) || pos.equals(base) || onRig(pos.below())) {
                             continue;
                         }
                         if (blocksStep(pos)) {
@@ -392,6 +390,15 @@ public final class AutoBuilder {
             }
         }
         return best;
+    }
+
+    private boolean onRig(BlockPos pos) {
+        for (Step s : steps) {
+            if (s.pos().equals(pos)) {
+                return true;
+            }
+        }
+        return pos.equals(rig.bedrock);
     }
 
     private boolean blocksStep(BlockPos stand) {
@@ -493,10 +500,11 @@ public final class AutoBuilder {
             if (eye.distanceTo(target) > reach) {
                 return null;
             }
-            if (!hits(level, player, eye, target, reach, step.pos())) {
+            BlockHitResult h = clipTo(level, player, eye, target, reach);
+            if (h == null || !h.getBlockPos().equals(step.pos())) {
                 return null;
             }
-            return new Plan(target, step.pos(), null);
+            return new Plan(target, step.pos(), null, h);
         }
         List<Direction> order = new ArrayList<>();
         order.add(step.dir());
@@ -530,7 +538,7 @@ public final class AutoBuilder {
         if (hit == null || !hit.getBlockPos().equals(support) || hit.getDirection() != face) {
             return null;
         }
-        return new Plan(point, support, face);
+        return new Plan(point, support, face, hit);
     }
 
     private static boolean hits(ClientLevel level, LocalPlayer player, Vec3 eye, Vec3 target, double reach, BlockPos pos) {

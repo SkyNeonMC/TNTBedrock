@@ -15,7 +15,6 @@ public class KeyHandlerMixin {
         if (action != 1 || event == null) {
             return;
         }
-        com.tntbedrock.TntBedrockClient.LOG.info("mixin key action={} key={}", action, event.key());
         if (TntBedrockClient.handleKey(event)) {
             ci.cancel();
         }
