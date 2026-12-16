@@ -40,7 +40,7 @@
 	"build.tntbedrock.done.ignited": "机位搭好并已点燃，等引信窗口",
 	"build.tntbedrock.cancel": "自动搭建已取消",
 	"build.tntbedrock.interrupted": "自动搭建中断",
-	"build.tntbedrock.stuck": "第 %1$s 步够不着/看不见，站高一点（垫一格或飞）再试",
+	"build.tntbedrock.stuck": "第 %1$s 步自己走不过去，卡住了",
 	"build.tntbedrock.retry": "第 %1$s 步放不下去，已停",
 	"build.tntbedrock.blocked": "位置 %1$s 被别的方块占了",
 	"build.tntbedrock.standing": "你站在 %1$s 上，先让开",

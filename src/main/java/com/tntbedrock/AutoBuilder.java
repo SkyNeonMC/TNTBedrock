@@ -20,12 +20,17 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 public final class AutoBuilder {
     private static final int WAIT = 14;
     private static final int TRIES = 3;
-    private static final int STALL = 140;
+    private static final int STALL = 420;
+    private static final int WALK_TIMEOUT = 260;
+    private static final int JUMP_TICKS = 10;
+    private static final double ARRIVE = 0.6;
 
     private enum Action {PLACE, OPEN, IGNITE}
 
@@ -47,12 +52,22 @@ public final class AutoBuilder {
     private int tries;
     private int stall;
     private int giveWait;
+    private int jumpTicks;
+    private int walkTicks;
+    private int stuckTicks;
+    private double lastHoriz;
+    private BlockPos walkTarget;
+    private BlockPos spotCache;
+    private int spotCacheIndex = -1;
+    private final Set<BlockPos> badSpots = new HashSet<>();
     private Plan plan;
 
     private AutoBuilder(Rig rig, List<Step> steps, boolean ignite) {
         this.rig = rig;
         this.steps = steps;
         this.ignite = ignite;
+        this.phase = 0;
+        this.lastHoriz = Double.MAX_VALUE;
     }
 
     public static Rig rig() {
@@ -66,6 +81,7 @@ public final class AutoBuilder {
     public static void cancel(Minecraft mc) {
         if (active != null) {
             active = null;
+            release(mc);
             overlay(mc, Component.translatable("build.tntbedrock.cancel"));
         }
     }
@@ -131,6 +147,13 @@ public final class AutoBuilder {
             abort(mc, Component.translatable("build.tntbedrock.interrupted"));
             return;
         }
+        if (jumpTicks > 0 && --jumpTicks == 0) {
+            mc.options.keyJump.setDown(false);
+        }
+        if (walkTarget != null) {
+            walkTo(mc, player);
+            return;
+        }
         if (index >= steps.size()) {
             finish(mc);
             return;
@@ -169,6 +192,11 @@ public final class AutoBuilder {
                 return;
             }
             if (insidePlayer(player, step.pos())) {
+                BlockPos away = freeSpot(level, player);
+                if (away != null) {
+                    startWalk(away);
+                    return;
+                }
                 abort(mc, Component.translatable("build.tntbedrock.standing", coords(step.pos())));
                 return;
             }
@@ -186,13 +214,23 @@ public final class AutoBuilder {
         }
 
         if (phase == 0) {
-            plan = makePlan(mc, player, step);
-            if (plan == null) {
-                jump(mc, player);
+            plan = makePlan(level, player, step, player.getEyePosition());
+            if (plan != null) {
+                aim(player, plan.target());
+                stall = 0;
+                phase = 1;
                 return;
             }
-            aim(player, plan.target());
-            phase = 1;
+            plan = null;
+            BlockPos spot = spotFor(level, player, step);
+            if (spot != null) {
+                startWalk(spot);
+                return;
+            }
+            if (jumpTicks <= 0 && player.onGround()) {
+                mc.options.keyJump.setDown(true);
+                jumpTicks = JUMP_TICKS;
+            }
             return;
         }
         if (plan == null) {
@@ -211,17 +249,160 @@ public final class AutoBuilder {
         wait = WAIT;
     }
 
+    private void startWalk(BlockPos pos) {
+        walkTarget = pos;
+        walkTicks = 0;
+        stuckTicks = 0;
+        lastHoriz = Double.MAX_VALUE;
+    }
+
+    private void walkTo(Minecraft mc, LocalPlayer player) {
+        Vec3 target = Vec3.atBottomCenterOf(walkTarget);
+        Vec3 delta = target.subtract(player.position());
+        double horiz = Math.hypot(delta.x, delta.z);
+        if (horiz < ARRIVE && Math.abs(delta.y) < 1.6) {
+            arrive(mc, player);
+            return;
+        }
+        if (++walkTicks > WALK_TIMEOUT) {
+            badSpots.add(walkTarget);
+            spotCache = null;
+            spotCacheIndex = -1;
+            walkTarget = null;
+            release(mc);
+            return;
+        }
+        float yaw = (float) Math.toDegrees(Math.atan2(-delta.x, delta.z));
+        player.setYRot(yaw);
+        player.setYHeadRot(yaw);
+        player.setXRot(5.0F);
+        if (player.getAbilities().flying) {
+            Vec3 dir = delta.length() > 1.0E-4 ? delta.normalize() : Vec3.ZERO;
+            player.setDeltaMovement(dir.scale(0.3));
+            player.setYRot(yaw);
+            player.setYHeadRot(yaw);
+            return;
+        }
+        mc.options.keyUp.setDown(true);
+        mc.options.keySprint.setDown(false);
+        if (horiz < lastHoriz - 0.02) {
+            lastHoriz = horiz;
+            stuckTicks = 0;
+        } else if (++stuckTicks > 5 && player.onGround() && jumpTicks <= 0) {
+            stuckTicks = 0;
+            mc.options.keyJump.setDown(true);
+            jumpTicks = JUMP_TICKS;
+        }
+    }
+
+    private void arrive(Minecraft mc, LocalPlayer player) {
+        release(mc);
+        walkTarget = null;
+        walkTicks = 0;
+        stuckTicks = 0;
+        lastHoriz = Double.MAX_VALUE;
+        phase = 0;
+        plan = null;
+        stall = 0;
+    }
+
+    private BlockPos spotFor(ClientLevel level, LocalPlayer player, Step step) {
+        if (spotCacheIndex == index) {
+            return spotCache;
+        }
+        BlockPos best = null;
+        double bestD = Double.MAX_VALUE;
+        for (int r = 1; r <= 4; r++) {
+            for (int dx = -r; dx <= r; dx++) {
+                for (int dz = -r; dz <= r; dz++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dz)) != r) {
+                        continue;
+                    }
+                    for (int dy = -1; dy <= 2; dy++) {
+                        BlockPos pos = rig.bedrock.offset(dx, dy, dz);
+                        if (badSpots.contains(pos) || !standable(level, pos)) {
+                            continue;
+                        }
+                        Vec3 eye = Vec3.atBottomCenterOf(pos).add(0.0, 1.62, 0.0);
+                        if (makePlan(level, player, step, eye) == null) {
+                            continue;
+                        }
+                        double d = Vec3.atBottomCenterOf(pos).distanceTo(player.position());
+                        if (d < bestD) {
+                            bestD = d;
+                            best = pos;
+                        }
+                    }
+                }
+            }
+        }
+        spotCacheIndex = index;
+        spotCache = best;
+        return best;
+    }
+
+    private BlockPos freeSpot(ClientLevel level, LocalPlayer player) {
+        BlockPos base = player.blockPosition();
+        BlockPos best = null;
+        double bestD = Double.MAX_VALUE;
+        for (int r = 1; r <= 3; r++) {
+            for (int dx = -r; dx <= r; dx++) {
+                for (int dz = -r; dz <= r; dz++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dz)) != r) {
+                        continue;
+                    }
+                    for (int dy = -1; dy <= 1; dy++) {
+                        BlockPos pos = base.offset(dx, dy, dz);
+                        if (!standable(level, pos) || badSpots.contains(pos)) {
+                            continue;
+                        }
+                        if (blocksStep(pos)) {
+                            continue;
+                        }
+                        double d = Vec3.atBottomCenterOf(pos).distanceTo(player.position());
+                        if (d < bestD) {
+                            bestD = d;
+                            best = pos;
+                        }
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private boolean blocksStep(BlockPos stand) {
+        for (Step step : steps) {
+            if (step.pos().getX() == stand.getX() && step.pos().getZ() == stand.getZ()
+                    && (step.pos().getY() == stand.getY() || step.pos().getY() == stand.getY() + 1)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean standable(ClientLevel level, BlockPos pos) {
+        BlockPos floor = pos.below();
+        return level.getBlockState(pos).canBeReplaced()
+                && level.getBlockState(pos.above()).canBeReplaced()
+                && level.getBlockState(floor).isFaceSturdy(level, floor, Direction.UP);
+    }
+
     private void advance() {
         index++;
         phase = 0;
         plan = null;
         tries = 0;
         stall = 0;
+        spotCache = null;
+        spotCacheIndex = -1;
     }
 
     private void finish(Minecraft mc) {
         builtRig = rig;
         active = null;
+        release(mc);
+        prepPiston(mc);
         if (ignite) {
             overlay(mc, Component.translatable("build.tntbedrock.done.ignited"));
         } else {
@@ -231,7 +412,44 @@ public final class AutoBuilder {
 
     private void abort(Minecraft mc, Component reason) {
         active = null;
+        release(mc);
         overlay(mc, Component.translatable("build.tntbedrock.abort", reason));
+    }
+
+    private static void release(Minecraft mc) {
+        mc.options.keyUp.setDown(false);
+        mc.options.keyJump.setDown(false);
+        mc.options.keySprint.setDown(false);
+        mc.options.keyShift.setDown(false);
+    }
+
+    private static void prepPiston(Minecraft mc) {
+        LocalPlayer player = mc.player;
+        if (player == null) {
+            return;
+        }
+        var inventory = player.getInventory();
+        for (int i = 0; i < 9; i++) {
+            if (inventory.getItem(i).is(Items.PISTON) || inventory.getItem(i).is(Items.STICKY_PISTON)) {
+                inventory.setSelectedSlot(i);
+                return;
+            }
+        }
+        if (!player.isCreative() || mc.gameMode == null) {
+            return;
+        }
+        int slot = -1;
+        for (int i = 0; i < 9; i++) {
+            if (inventory.getItem(i).isEmpty()) {
+                slot = i;
+                break;
+            }
+        }
+        if (slot < 0) {
+            slot = 0;
+        }
+        mc.gameMode.handleCreativeModeItemAdd(new ItemStack(Items.PISTON, 8), 36 + slot);
+        inventory.setSelectedSlot(slot);
     }
 
     private static boolean settled(ClientLevel level, Step step) {
@@ -243,13 +461,11 @@ public final class AutoBuilder {
         };
     }
 
-    private static Plan makePlan(Minecraft mc, LocalPlayer player, Step step) {
-        ClientLevel level = mc.level;
-        Vec3 eye = player.getEyePosition();
+    private static Plan makePlan(ClientLevel level, LocalPlayer player, Step step, Vec3 eye) {
         double reach = player.blockInteractionRange() + 0.5;
         if (step.action() != Action.PLACE) {
             Vec3 target = Vec3.atCenterOf(step.pos());
-            if (eye.distanceTo(target) > reach || !player.isWithinBlockInteractionRange(step.pos(), 1.0)) {
+            if (eye.distanceTo(target) > reach) {
                 return null;
             }
             if (!hits(level, player, eye, target, reach, step.pos())) {
@@ -282,7 +498,7 @@ public final class AutoBuilder {
         }
         Vec3 point = Vec3.atCenterOf(support)
                 .add(Vec3.atLowerCornerOf(face.getUnitVec3i()).scale(0.4999));
-        if (eye.distanceTo(point) > reach || !player.isWithinBlockInteractionRange(support, 1.0)) {
+        if (eye.distanceTo(point) > reach) {
             return null;
         }
         BlockHitResult hit = clipTo(level, player, eye, point, reach);
@@ -327,14 +543,6 @@ public final class AutoBuilder {
         player.setYRot(yaw);
         player.setXRot(pitch);
         player.setYHeadRot(yaw);
-    }
-
-    private static void jump(Minecraft mc, LocalPlayer player) {
-        if (!TntBedrockClient.config().buildJump || !player.onGround()) {
-            return;
-        }
-        player.setDeltaMovement(player.getDeltaMovement().x, 0.42, player.getDeltaMovement().z);
-        player.setOnGround(false);
     }
 
     private static boolean insidePlayer(LocalPlayer player, BlockPos pos) {

@@ -40,7 +40,7 @@
 	"build.tntbedrock.done.ignited": "Rig built and lit, watch the fuse window",
 	"build.tntbedrock.cancel": "Auto build cancelled",
 	"build.tntbedrock.interrupted": "Auto build interrupted",
-	"build.tntbedrock.stuck": "Step %1$s out of reach / not visible — stand one block higher and retry",
+	"build.tntbedrock.stuck": "Step %1$s: no reachable spot, giving up",
 	"build.tntbedrock.retry": "Step %1$s would not place, stopped",
 	"build.tntbedrock.blocked": "%1$s is occupied",
 	"build.tntbedrock.standing": "You are standing in %1$s, move away",
