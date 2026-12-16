@@ -53,6 +53,7 @@ public final class AutoBuilder {
     private int stall;
     private int giveWait;
     private int jumpTicks;
+    private int pushAway;
     private int walkTicks;
     private int stuckTicks;
     private double lastHoriz;
@@ -104,10 +105,12 @@ public final class AutoBuilder {
         }
         if (target == null) {
             overlay(mc, Component.translatable("build.tntbedrock.need"));
+            TntBedrockClient.LOG.info("build: no bedrock under crosshair, hit={}", mc.hitResult);
             return;
         }
         if (!level.getBlockState(target.above()).canBeReplaced()) {
             overlay(mc, Component.translatable("build.tntbedrock.occupied"));
+            TntBedrockClient.LOG.info("build: above occupied at {}", target);
             return;
         }
         Rig rig = Rig.of(target, Rig.sideOf(target, player.position()));
@@ -115,6 +118,7 @@ public final class AutoBuilder {
         List<Step> steps = plan(rig, doIgnite);
         active = new AutoBuilder(rig, steps, doIgnite);
         overlay(mc, Component.translatable("build.tntbedrock.start", steps.size()));
+        TntBedrockClient.LOG.info("build: start bedrock={} steps={}", target, steps.size());
     }
 
     private static List<Step> plan(Rig rig, boolean ignite) {
@@ -223,6 +227,8 @@ public final class AutoBuilder {
             }
             plan = null;
             BlockPos spot = spotFor(level, player, step);
+            if (stall % 20 == 0) {
+                }
             if (spot != null) {
                 startWalk(spot);
                 return;
@@ -238,6 +244,23 @@ public final class AutoBuilder {
             return;
         }
 
+        BlockPos tp = plan.pos().relative(plan.face() == null ? Direction.UP : plan.face());
+        if (insidePlayer(player, tp)) {
+            mc.options.keyJump.setDown(false);
+            jumpTicks = 0;
+            if (++pushAway < 24) {
+                return;
+            }
+            pushAway = 0;
+            BlockPos away = freeSpot(level, player);
+            if (away != null) {
+                startWalk(away);
+                return;
+            }
+            phase = 0;
+            return;
+        }
+        pushAway = 0;
         BlockHitResult hit = look(mc, player);
         if (hit == null || !hit.getBlockPos().equals(plan.pos())
                 || (plan.face() != null && hit.getDirection() != plan.face())) {
@@ -389,6 +412,7 @@ public final class AutoBuilder {
     }
 
     private void advance() {
+        TntBedrockClient.LOG.info("step done {} -> {}", index, index + 1);
         index++;
         phase = 0;
         plan = null;
@@ -411,6 +435,7 @@ public final class AutoBuilder {
     }
 
     private void abort(Minecraft mc, Component reason) {
+        TntBedrockClient.LOG.info("abort at step {} phase {} reason {}", index, phase, reason.getString());
         active = null;
         release(mc);
         overlay(mc, Component.translatable("build.tntbedrock.abort", reason));
@@ -594,6 +619,7 @@ public final class AutoBuilder {
     private static void overlay(Minecraft mc, Component text) {
         if (mc.gui != null && mc.gui.hud != null) {
             mc.gui.hud.setOverlayMessage(text, false);
+            TntBedrockClient.quiet(80);
         }
     }
 }

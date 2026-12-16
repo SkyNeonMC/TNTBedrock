@@ -10,6 +10,10 @@
 	"license": "MIT",
 	"icon": "assets/tntbedrock/icon.png",
 	"environment": "client",
+	"accessWidener": "tntbedrock.accesswidener",
+	"mixins": [
+		"tntbedrock.mixins.json"
+	],
 	"entrypoints": {
 		"client": [
 			"com.tntbedrock.TntBedrockClient"

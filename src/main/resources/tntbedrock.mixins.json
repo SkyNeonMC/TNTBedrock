@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.tntbedrock.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "KeyHandlerMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

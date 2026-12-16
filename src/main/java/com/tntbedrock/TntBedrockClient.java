@@ -3,6 +3,7 @@ package com.tntbedrock;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -24,6 +25,7 @@ import java.util.Locale;
 
 public final class TntBedrockClient implements ClientModInitializer {
     public static final String MOD_ID = "tntbedrock";
+    public static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(MOD_ID);
 
     private static final int BAR_SEGMENTS = 10;
     private static final int MAX_FUSE = 80;
@@ -38,6 +40,7 @@ public final class TntBedrockClient implements ClientModInitializer {
     private static boolean blasted;
     private static int attempts;
     private static int lastTntId = -1;
+    private boolean[] held = new boolean[4];
 
     @Override
     public void onInitializeClient() {
@@ -46,12 +49,23 @@ public final class TntBedrockClient implements ClientModInitializer {
         hud = config.hudDefault;
 
         KeyMapping.Category category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "main"));
-        autoPlaceKey = new KeyMapping("key.tntbedrock.autoplace", InputConstants.Type.KEYBOARD, InputConstants.KEY_G, category);
-        hudKey = new KeyMapping("key.tntbedrock.hud", InputConstants.Type.KEYBOARD, InputConstants.KEY_H, category);
-        buildKey = new KeyMapping("key.tntbedrock.build", InputConstants.Type.KEYBOARD, InputConstants.KEY_K, category);
-        menuKey = new KeyMapping("key.tntbedrock.menu", InputConstants.Type.KEYBOARD, InputConstants.KEY_J, category);
+        autoPlaceKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.tntbedrock.autoplace", InputConstants.Type.KEYBOARD, InputConstants.KEY_UP, category));
+        hudKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.tntbedrock.hud", InputConstants.Type.KEYBOARD, InputConstants.KEY_I, category));
+        buildKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.tntbedrock.build", InputConstants.Type.KEYBOARD, InputConstants.KEY_DOWN, category));
+        menuKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.tntbedrock.menu", InputConstants.Type.KEYBOARD, InputConstants.KEY_J, category));
 
         ClientTickEvents.END_CLIENT_TICK.register(this::onClientTick);
+        TntBedrockCommand.register(this);
+    }
+
+    public static void openScreen() {
+        Minecraft mc = Minecraft.getInstance();
+        mc.setScreenAndShow(new TntBedrockScreen(null));
+    }
+
+    public static void toggleAutoPlace() {
+        autoPlace = !autoPlace;
+        notify(Minecraft.getInstance(), Component.translatable(autoPlace ? "msg.tntbedrock.on" : "msg.tntbedrock.off"));
     }
 
     public static TntBedrockConfig config() {
@@ -101,18 +115,8 @@ public final class TntBedrockClient implements ClientModInitializer {
 
     private void onClientTick(Minecraft mc) {
         AutoBuilder.tick(mc);
-        while (menuKey.consumeClick()) {
-            mc.setScreenAndShow(new TntBedrockScreen(null));
-        }
-        while (buildKey.consumeClick()) {
-            AutoBuilder.start(mc);
-        }
-        while (autoPlaceKey.consumeClick()) {
-            autoPlace = !autoPlace;
-            message(mc, Component.translatable(autoPlace ? "msg.tntbedrock.on" : "msg.tntbedrock.off"));
-        }
-        while (hudKey.consumeClick()) {
-            hud = !hud;
+        if (quietTicks > 0) {
+            quietTicks--;
         }
 
         LocalPlayer player = mc.player;
@@ -129,9 +133,9 @@ public final class TntBedrockClient implements ClientModInitializer {
             if (blasted) {
                 blasted = false;
                 if (hud) {
-                    message(mc, Component.translatable("hud.tntbedrock.finished", attempts));
+                    notify(mc, Component.translatable("hud.tntbedrock.finished", attempts));
                 }
-            } else if (hud) {
+            } else if (hud && !AutoBuilder.busy() && quietTicks == 0) {
                 message(mc, Component.translatable("hud.tntbedrock.idle"));
             }
             return;
@@ -148,7 +152,7 @@ public final class TntBedrockClient implements ClientModInitializer {
             autoPlaceOnce(mc, player);
         }
 
-        if (hud) {
+        if (hud && !AutoBuilder.busy() && quietTicks == 0) {
             Component state = Component.translatable(window ? "hud.tntbedrock.now" : "hud.tntbedrock.wait");
             Component line = Component.translatable("hud.tntbedrock.line",
                     fuse, String.format(Locale.ROOT, "%.2f", fuse / 20.0F), bar(fuse), state, attempts);
@@ -160,6 +164,38 @@ public final class TntBedrockClient implements ClientModInitializer {
                 line = line.copy().append(Component.translatable("hud.tntbedrock.off"));
             }
             message(mc, line);
+        }
+    }
+
+    public static boolean handleKey(net.minecraft.client.input.KeyEvent event) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.gui != null && mc.gui.screen() != null) {
+            return false;
+        }
+        KeyMapping[] keys = keyMappings();
+        for (int i = 0; i < keys.length; i++) {
+            KeyMapping km = keys[i];
+            if (km != null && km.key != null && km.key.getType() == InputConstants.Type.KEYBOARD && km.matches(event)) {
+                LOG.info("key press {} key={}", i, event.key());
+                press(mc, i);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void press(Minecraft mc, int index) {
+        switch (index) {
+            case 0 -> {
+                autoPlace = !autoPlace;
+                notify(mc, Component.translatable(autoPlace ? "msg.tntbedrock.on" : "msg.tntbedrock.off"));
+            }
+            case 1 -> {
+                hud = !hud;
+                notify(mc, Component.translatable(hud ? "msg.tntbedrock.hudon" : "msg.tntbedrock.hudoff"));
+            }
+            case 2 -> AutoBuilder.start(mc);
+            default -> mc.setScreenAndShow(new TntBedrockScreen(null));
         }
     }
 
@@ -244,4 +280,15 @@ public final class TntBedrockClient implements ClientModInitializer {
             mc.gui.hud.setOverlayMessage(text, false);
         }
     }
+
+    private static void notify(Minecraft mc, Component text) {
+        message(mc, text);
+        quiet(60);
+    }
+
+    public static void quiet(int ticks) {
+        quietTicks = ticks;
+    }
+
+    private static int quietTicks;
 }

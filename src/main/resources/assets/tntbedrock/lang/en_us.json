@@ -6,6 +6,8 @@
 	"key.tntbedrock.menu": "Open settings",
 	"msg.tntbedrock.on": "Auto place: ON",
 	"msg.tntbedrock.off": "Auto place: OFF",
+	"msg.tntbedrock.hudon": "HUD: ON",
+	"msg.tntbedrock.hudoff": "HUD: OFF",
 	"hud.tntbedrock.idle": "TNTBedrock | no primed TNT nearby",
 	"hud.tntbedrock.line": "TNTBedrock | fuse %1$st (%2$ss) %3$s | %4$s | placed %5$s",
 	"hud.tntbedrock.now": "PLACE PISTON NOW",

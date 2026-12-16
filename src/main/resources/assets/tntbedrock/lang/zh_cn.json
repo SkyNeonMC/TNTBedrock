@@ -6,6 +6,8 @@
 	"key.tntbedrock.menu": "打开设置界面",
 	"msg.tntbedrock.on": "自动放置：开",
 	"msg.tntbedrock.off": "自动放置：关",
+	"msg.tntbedrock.hudon": "HUD：开",
+	"msg.tntbedrock.hudoff": "HUD：关",
 	"hud.tntbedrock.idle": "TNT破基岩 | 附近没有点燃的 TNT",
 	"hud.tntbedrock.line": "TNT破基岩 | 引信 %1$st (%2$ss) %3$s | %4$s | 已卡点 %5$s 次",
 	"hud.tntbedrock.now": "现在放活塞！",
